@@ -1,0 +1,43 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: node test/match.test.js
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Build
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+            gradle assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk PaintRack.apk
+          else
+            echo "::warning::No signing key set, so this is a test build and no release is published."
+            gradle assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk PaintRack.apk
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PaintRack
+          path: PaintRack.apk
+      - name: Publish release
+        if: github.ref == 'refs/heads/main' && env.KEYSTORE_BASE64 != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v1.0.$GITHUB_RUN_NUMBER" PaintRack.apk --title "The Paint Rack 1.0.$GITHUB_RUN_NUMBER" --notes "Download PaintRack.apk on an Android phone and open it to install."
